@@ -182,3 +182,6 @@ i[data-w]{transition:width .8s cubic-bezier(.2,.8,.2,1)}
 .card-success{animation:cardRing 1s ease-out}
 @keyframes cardRing{0%{box-shadow:0 0 0 0 var(--tc,#059669)}100%{box-shadow:0 0 0 14px transparent}}
 @media (prefers-reduced-motion:reduce){.toast-ico *{stroke-dashoffset:0!important}}
+/* ---- Dang xuat: lop phu mo + bieu tuong loading, sau do tai lai trang ---- */
+#logout-fx{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;background:rgba(248,250,252,.85);backdrop-filter:blur(2px);animation:fadeIn .2s ease-out}
+.lgfx-spin{width:40px;height:40px;border-radius:9999px;border:4px solid #dbe3f0;border-top-color:#092C74;animation:spin .8s linear infinite}

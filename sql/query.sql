@@ -29,6 +29,7 @@ from referees r
 join matches m on m.referee_id = r.referee_id
 join tournament_stages ts on ts.stage_id = m.stage_id
 where ts.is_knockout = 0
+order by r.referee_id
 
 -- 1.3. Số thẻ mà trọng tài rút
 select referees.referee_name, referees.country, referees.avg_cards_per_match, 

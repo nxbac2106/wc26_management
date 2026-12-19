@@ -1,5 +1,6 @@
 require('dotenv').config();
-const express = require('express'), cors = require('cors'), sql = require('mssql'), path = require('path');
+const express = require('express'), cors = require('cors'), sql = require('mssql'), path = require('path'),
+  bcrypt = require('bcryptjs'), jwt = require('jsonwebtoken'), crypto = require('crypto');
 const app = express(); app.use(cors()); app.use(express.json());
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
@@ -28,6 +29,55 @@ const spError = e => {
 };
 const wrap = fn => (req, res) => fn(req, res).catch(e => { e = spError(e); res.status(e.status || 500).json({ error: e.message }); });
 const bad = m => Object.assign(new Error(m), { status: 400 });   // loi do nguoi dung nhap sai -> HTTP 400
+
+// ====================== AUTH & PHAN QUYEN (admin / user) ======================
+// admin: tao / sua / xoa match, team, player.  user (va khach chua dang nhap): chi xem.
+const JWT_SECRET = process.env.JWT_SECRET || (console.warn('[auth] Chua dat JWT_SECRET trong .env -> dung khoa tam, token se het hieu luc khi restart server'), crypto.randomBytes(32).toString('hex'));
+const sign = u => ({ token: jwt.sign({ sub: u.username, role: u.role }, JWT_SECRET, { expiresIn: '8h' }), user: { username: u.username, role: u.role } });
+
+// Tao bang app_users neu chua co; neu bang rong thi tao tai khoan admin dau tien tu .env (ADMIN_USER / ADMIN_PASSWORD)
+ready.then(async () => {
+  await q(`IF OBJECT_ID('dbo.app_users','U') IS NULL CREATE TABLE dbo.app_users(
+    user_id INT IDENTITY PRIMARY KEY, username NVARCHAR(50) NOT NULL UNIQUE, password_hash NVARCHAR(100) NOT NULL,
+    role VARCHAR(10) NOT NULL CHECK (role IN ('admin','user')), created_at DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME())`);
+  const [{ n }] = await q('SELECT COUNT(*) n FROM app_users WHERE role=\'admin\'');
+  if (n) return;
+  if (!process.env.ADMIN_PASSWORD) return console.warn('[auth] Chua co admin nao. Dat ADMIN_USER / ADMIN_PASSWORD trong .env roi chay lai de tao admin dau tien.');
+  await q('INSERT INTO app_users(username,password_hash,role) VALUES(@u,@h,\'admin\')',
+    { u: process.env.ADMIN_USER || 'admin', h: await bcrypt.hash(process.env.ADMIN_PASSWORD, 10) });
+  console.log('[auth] Da tao tai khoan admin:', process.env.ADMIN_USER || 'admin');
+}).catch(e => console.error('[auth] Loi khoi tao:', e.message));
+
+// Middleware chan quyen: moi request ghi (POST/PUT/DELETE) va cac GET phuc vu form quan tri chi danh cho admin
+const ADMIN_GET = /^\/(next-ids|lookups)$|\/impact$/;
+app.use('/api', (req, res, next) => {
+  const h = req.headers.authorization || '';
+  if (h.startsWith('Bearer ')) try { req.user = jwt.verify(h.slice(7), JWT_SECRET); } catch (e) { /* token sai/het han -> coi nhu chua dang nhap */ }
+  if (req.path.startsWith('/auth/')) return next();
+  if (req.method === 'GET' && !ADMIN_GET.test(req.path)) return next();
+  if (!req.user) return res.status(401).json({ error: 'Please sign in' });
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Admin permission required' });
+  next();
+});
+
+app.post('/api/auth/login', wrap(async (req, res) => {
+  const b = req.body || {}, [u] = await q('SELECT username, password_hash, role FROM app_users WHERE username=@u', { u: String(b.username || '').trim() });
+  if (!u || !(await bcrypt.compare(String(b.password || ''), u.password_hash))) return res.status(401).json({ error: 'Wrong username or password' });
+  res.json(sign(u));
+}));
+
+// Dang ky tu do -> luon la role 'user' (admin chi tao qua .env hoac cap quyen trong DB)
+app.post('/api/auth/register', wrap(async (req, res) => {
+  const b = req.body || {}, username = String(b.username || '').trim(), password = String(b.password || '');
+  if (!/^[A-Za-z0-9_.-]{3,30}$/.test(username)) throw bad('Username must be 3-30 characters (letters, digits, _ . -)');
+  if (password.length < 6) throw bad('Password must be at least 6 characters');
+  try { await q('INSERT INTO app_users(username,password_hash,role) VALUES(@u,@h,\'user\')', { u: username, h: await bcrypt.hash(password, 10) }); }
+  catch (e) { if ([2601, 2627].includes(e.number)) throw bad('Username already exists'); throw e; }
+  res.status(201).json(sign({ username, role: 'user' }));
+}));
+
+app.get('/api/auth/me', wrap(async (req, res) =>
+  req.user ? res.json({ user: { username: req.user.sub, role: req.user.role } }) : res.status(401).json({ error: 'Please sign in' })));
 
 app.get('/api/stages', wrap(async (req, res) =>
   res.json((await q('SELECT stage_name FROM tournament_stages ORDER BY stage_id')).map(r => r.stage_name))));

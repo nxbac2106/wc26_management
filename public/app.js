@@ -1,5 +1,12 @@
 const $=s=>document.querySelector(s), $$=s=>document.querySelectorAll(s);
-const api=u=>fetch('/api/'+u).then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||r.status);return d});
+// ---------- Auth: token luu o localStorage, gui kem moi request qua header Authorization ----------
+const AUTH={token:localStorage.getItem('wc_token'),user:(()=>{try{return JSON.parse(localStorage.getItem('wc_user'))}catch(e){return null}})()};
+const isAdmin=()=>AUTH.user?.role==='admin';
+const hdr=json=>({...(json?{'Content-Type':'application/json'}:{}),...(AUTH.token?{Authorization:'Bearer '+AUTH.token}:{})});
+const handle=async r=>{const d=await r.json().catch(()=>({}));
+  if(r.status===401&&AUTH.token){logout(true);throw new Error('Session expired, please sign in again')}   // token het han -> dang xuat
+  if(!r.ok)throw new Error(d.error||r.status);return d};
+const api=u=>fetch('/api/'+u,{headers:hdr()}).then(handle);
 const ISO={'Mexico':'mx','South Africa':'za','South Korea':'kr','Korea Republic':'kr','Czechia':'cz','Czech Republic':'cz','Canada':'ca','Bosnia and Herzegovina':'ba','Qatar':'qa','Switzerland':'ch','Brazil':'br','Morocco':'ma','Haiti':'ht','Scotland':'gb-sct','USA':'us','United States':'us','Paraguay':'py','Australia':'au','Turkey':'tr','Türkiye':'tr','Germany':'de','Curaçao':'cw','Curacao':'cw','Ivory Coast':'ci',"Côte d'Ivoire":'ci','Ecuador':'ec','Netherlands':'nl','Japan':'jp','Sweden':'se','Tunisia':'tn','Belgium':'be','Egypt':'eg','Iran':'ir','IR Iran':'ir','New Zealand':'nz','Spain':'es','Cabo Verde':'cv','Saudi Arabia':'sa','Uruguay':'uy','France':'fr','Senegal':'sn','Iraq':'iq','Norway':'no','Argentina':'ar','Algeria':'dz','Austria':'at','Jordan':'jo','Portugal':'pt','Congo DR':'cd','Uzbekistan':'uz','Colombia':'co','England':'gb-eng','Croatia':'hr','Ghana':'gh','Panama':'pa'};
 // const flag=(n,c='w-6 h-4')=>ISO[n]?`<img class="${c} object-cover rounded-sm shadow-sm" src="https://cdn.jsdelivr.net/gh/lipis/flag-icons@7.2.3/flags/4x3/${ISO[n]}.svg" alt="">`:`<span class="${c} inline-flex items-center justify-center bg-slate-200 rounded-sm text-[8px] font-bold text-slate-500">${(n||'?').slice(0,3).toUpperCase()}</span>`;
 const PODIUM={'Spain':['👑','Champion'],'Argentina':['🥈','Runner-up'],'England':['🥉','Third place']};
@@ -356,8 +363,7 @@ const say=(id,msg,ok)=>{const el=$('#'+id);el.textContent=msg;el.className='text
   const k=({m:'a',u:'u',d:'d'})[id[0]]||'a';toast(msg,k);
   const card=el.closest('.rounded-xl');                       // card chop vien sang mau tuong ung
   if(card){card.style.setProperty('--tc',TOAST[k].c);card.classList.remove('card-success');void card.offsetWidth;card.classList.add('card-success')}};
-const post=async(u,body)=>{const r=await fetch('/api/'+u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||r.status);return d};
+const post=(u,body)=>fetch('/api/'+u,{method:'POST',headers:hdr(1),body:JSON.stringify(body)}).then(handle);
 const val=id=>$('#'+id).value.trim();
 const note=t=>`<p class="col-span-2 text-[11px] text-slate-400">${t}</p>`;
 
@@ -424,7 +430,7 @@ function loadManage(){return guard(async()=>{
 })}
 
 // ---------- Delete Data: xoa doi (kem ca cau thu) / xoa cau thu ----------
-const del=async u=>{const r=await fetch('/api/'+u,{method:'DELETE'});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||r.status);return d};
+const del=u=>fetch('/api/'+u,{method:'DELETE',headers:hdr()}).then(handle);
 const chip=(l,v)=>`<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold">${l} <b class="text-brand-navy">${v}</b></span>`;
 const forceBox=(id,text)=>`<label class="flex items-start gap-2 text-xs text-red-600 font-semibold"><input id="${id}" type="checkbox" class="mt-0.5"><span>${text}</span></label>`;
 
@@ -499,7 +505,7 @@ function loadDelete(){return guard(async()=>{
 })}
 
 // ---------- Update Data: sua ket qua tran / doi / cau thu ----------
-const put=async(u,body)=>{const r=await fetch('/api/'+u,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||r.status);return d};
+const put=(u,body)=>fetch('/api/'+u,{method:'PUT',headers:hdr(1),body:JSON.stringify(body)}).then(handle);
 const setVal=(id,v)=>{$('#'+id).value=v==null?'':v};
 const setSelVal=(id,v)=>{const el=$('#'+id);v=v==null?'':String(v);if(v&&![...el.options].some(o=>o.value===v))el.add(new Option(v,v));el.value=v};  // gia tri cu khong co trong danh sach -> them vao
 
@@ -579,6 +585,53 @@ function loadUpdate(){return guard(async()=>{
     }catch(err){say('um-msg',err.message,false)}};
 })}
 
+
+// ---------- Phan quyen giao dien: admin moi thay nhom MANAGE (Create / Update / Delete). Server van chan lai bang 401/403 ----------
+const ADMIN_VIEWS=['manage','update','delete'];
+function renderAuth(){
+  $('#manage-nav').classList.toggle('hidden',!isAdmin());
+  $('#auth-name').textContent=AUTH.user?AUTH.user.username:'Guest';
+  $('#auth-role').textContent=AUTH.user?(isAdmin()?'Administrator':'User'):'Not signed in';
+  $('#auth-btn').textContent=AUTH.user?'Sign out':'Sign in'}
+function setSession(d){AUTH.token=d.token;AUTH.user=d.user;localStorage.setItem('wc_token',d.token);localStorage.setItem('wc_user',JSON.stringify(d.user));renderAuth()}
+function logout(expired){AUTH.token=null;AUTH.user=null;localStorage.removeItem('wc_token');localStorage.removeItem('wc_user');renderAuth();
+  if(ADMIN_VIEWS.includes(state.view))go('/matches',true);if(expired)openLogin('Your session has expired, please sign in again')}
+// Dang xuat: hien bieu tuong loading, xoa phien, roi tai lai trang
+function logoutFx(){
+  if($('#logout-fx'))return;
+  const fx=document.createElement('div');fx.id='logout-fx';fx.innerHTML='<div class="lgfx-spin"></div>';
+  document.body.appendChild(fx);
+  localStorage.removeItem('wc_token');localStorage.removeItem('wc_user');
+  setTimeout(()=>location.replace('/matches'),600)}
+$('#auth-btn').onclick=()=>AUTH.user?logoutFx():openLogin();
+function openLogin(msg){
+  $('#login-modal')?.remove();let mode='login';
+  const m=document.createElement('div');m.id='login-modal';m.className='fixed inset-0 bg-slate-900/50 z-[60] flex items-center justify-center p-4';
+  const inp='w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs focus:outline-none focus:border-blue-600';
+  m.innerHTML=`<form class="bg-white rounded-2xl w-full max-w-sm p-6 shadow-2xl border border-slate-200 space-y-4">
+    <div class="flex items-center justify-between"><h3 id="lg-title" class="text-sm font-extrabold text-brand-navy">Sign in</h3>
+      <button type="button" id="lg-close" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold">✕</button></div>
+    <p id="lg-msg" class="text-xs text-red-600 min-h-[1em]"></p>
+    <input id="lg-user" class="${inp}" placeholder="Username" autocomplete="username">
+    <input id="lg-pass" type="password" class="${inp}" placeholder="Password" autocomplete="current-password">
+    <button id="lg-submit" class="w-full py-2 rounded-lg bg-brand-navy text-white text-xs font-bold hover:opacity-90 transition">Sign in</button>
+    <p class="text-[11px] text-slate-400 text-center"><span id="lg-sw-text">No account yet?</span> <button type="button" id="lg-switch" class="font-bold text-brand-navy">Register</button></p></form>`;
+  document.body.appendChild(m);
+  const f=m.querySelector('form'),say=t=>m.querySelector('#lg-msg').textContent=t||'';say(msg);
+  const close=()=>m.remove();m.querySelector('#lg-close').onclick=close;m.onmousedown=e=>{if(e.target===m)close()};
+  m.querySelector('#lg-switch').onclick=()=>{mode=mode==='login'?'register':'login';const r=mode==='register';
+    m.querySelector('#lg-title').textContent=m.querySelector('#lg-submit').textContent=r?'Register':'Sign in';
+    m.querySelector('#lg-sw-text').textContent=r?'Already have an account?':'No account yet?';m.querySelector('#lg-switch').textContent=r?'Sign in':'Register';
+    m.querySelector('#lg-pass').autocomplete=r?'new-password':'current-password';say('')};
+  f.onsubmit=async e=>{e.preventDefault();const btn=m.querySelector('#lg-submit');btn.disabled=true;say('');
+    try{const r=await fetch('/api/auth/'+mode,{method:'POST',headers:hdr(1),body:JSON.stringify({username:m.querySelector('#lg-user').value,password:m.querySelector('#lg-pass').value})});
+      const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||r.status);
+      setSession(d);close();route()}catch(err){say(err.message)}finally{btn.disabled=false}};
+  m.querySelector('#lg-user').focus()}
+renderAuth();
+// token cu con luu nhung server da doi/het han -> dong bo lai vai tro that
+if(AUTH.token)api('auth/me').then(d=>{AUTH.user=d.user;localStorage.setItem('wc_user',JSON.stringify(d.user));renderAuth()}).catch(()=>{});
+
 // ---------- Router: moi trang mot duong dan rieng ----------
 const PATH={matches:'/matches',tournament:'/standings',teams:'/teamstats',players:'/playerstats',manage:'/manage',delete:'/delete',update:'/update'};
 const VIEW=Object.fromEntries(Object.entries(PATH).map(([v,u])=>[u.slice(1),v]));
@@ -586,6 +639,7 @@ function go(url,replace){history[replace?'replaceState':'pushState'](null,'',url
 function route(){
   const [seg,id]=location.pathname.split('/').filter(Boolean),v=VIEW[seg];
   if(!v)return go('/matches',true);
+  if(ADMIN_VIEWS.includes(v)&&!isAdmin()){if(!AUTH.user)openLogin('Please sign in with an admin account');return go('/matches',true)}   // user thuong khong vao duoc trang Create/Update/Delete
   if(v==='players'&&id)return openPlayer(+id,false);
   if(v==='teams'&&id)state.teamId=+id;
   show(v);
