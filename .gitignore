@@ -1,4 +1,5 @@
 .vscode/
 server/node_modules
 server/.env
-N7_hqt.*
+/N7_hqt.docx
+/N7_hqt.pptx
